@@ -19,6 +19,7 @@ import {
   setIntent,
   setSim,
   usePark,
+  useServerStatus,
   type EventKind,
   type FloorId,
 } from "./parking";
@@ -60,6 +61,21 @@ const useNow = (ms = 1000) => {
 };
 const floorNum = (f: FloorId) => f.replace("P", "");
 
+function LiveTrafficButton({ active }: { active: boolean }) {
+  const { serverBacked } = useServerStatus();
+  return (
+    <button
+      type="button"
+      className={`md-btn ${active ? "on" : ""}`}
+      disabled={!serverBacked}
+      onClick={() => setSim(!active)}
+    >
+      <Ic d={active ? D.pause : D.play} />
+      {active ? "Призупинити Live-потік" : "Увімкнути Live-потік"}
+    </button>
+  );
+}
+
 /* =====================================================================
    LED entrance board (virtual twin)
    ===================================================================== */
@@ -89,10 +105,7 @@ export function LedBoard({ go }: { go: Go }) {
           </p>
         </div>
         <div className="md-actions">
-          <button className={`md-btn ${park.sim ? "on" : ""}`} onClick={() => setSim(!park.sim)}>
-            <Ic d={park.sim ? D.pause : D.play} />
-            {park.sim ? "Live-потік увімкнено" : "Live-потік на паузі"}
-          </button>
+          <LiveTrafficButton active={park.sim} />
           <button
             className={`mode-button ${allFull ? "danger" : ""}`}
             onClick={() => (allFull ? restoreFloors() : fillAll())}
@@ -250,10 +263,7 @@ export function Dashboard({ go }: { go: Go }) {
           </p>
         </div>
         <div className="md-actions">
-          <button className={`md-btn ${park.sim ? "on" : ""}`} onClick={() => setSim(!park.sim)}>
-            <Ic d={park.sim ? D.pause : D.play} />
-            {park.sim ? "LIVE" : "Пауза"}
-          </button>
+          <LiveTrafficButton active={park.sim} />
           <button
             className="report-button"
             onClick={() => downloadFile(`parkflow-report-${park.day}.csv`, reportCsv(park))}
