@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { getParkingMap, sendSensorEvent, type BackendMap } from "./api";
+import { getParkingMap, sendSensorEvents, type BackendMap } from "./api";
 
 export type Status = "free" | "occupied" | "unavailable";
 export type FloorId = "P-1" | "P1" | "P2";
@@ -299,10 +299,11 @@ async function updateSpots(spots: SpotSelection[], occupied: boolean, isSimulati
     await mapRequest;
     if (!serverSnapshot.serverBacked || (isSimulation && !state.sim)) return;
 
-    const sendChange = async ({ floor, idx }: SpotSelection) => {
-      if (state.statuses[floor][idx] !== (occupied ? "free" : "occupied")) return;
+    const changes = spots.filter(({ floor, idx }) => state.statuses[floor][idx] === (occupied ? "free" : "occupied"));
+    if (!changes.length) return;
+    await sendSensorEvents(changes.map(({ floor, idx }) => {
       const id = SPOTS[idx].id;
-      await sendSensorEvent({
+      return {
         device_id: isSimulation ? "frontend-live-traffic" : "frontend-led-control",
         spot_code: id[0] + "-" + id.slice(1),
         floor: floorNumber[floor],
@@ -310,17 +311,12 @@ async function updateSpots(spots: SpotSelection[], occupied: boolean, isSimulati
         raw_state: occupied ? 1 : 0,
         is_occupied: occupied,
         timestamp: Math.floor(Date.now() / 1000),
-      });
-      if (isSimulation) {
-        const key = spotKey(floor, idx);
-        const plate = (occupied ? undefined : state.platesBySpot[key]) ?? newPlate();
-        pendingSimulatedChange = { key, occupied, plate };
-      }
-    };
-    // One at a time, filling the whole garage takes far too long over the internet.
-    for (let i = 0; i < spots.length; i += 10) {
-      const results = await Promise.allSettled(spots.slice(i, i + 10).map(sendChange));
-      for (const result of results) if (result.status === "rejected") throw result.reason;
+      };
+    }));
+    if (isSimulation) {
+      const key = spotKey(changes[0].floor, changes[0].idx);
+      const plate = (occupied ? undefined : state.platesBySpot[key]) ?? newPlate();
+      pendingSimulatedChange = { key, occupied, plate };
     }
     await refreshServerParking();
   } catch (error) {

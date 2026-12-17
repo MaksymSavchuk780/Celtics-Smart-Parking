@@ -79,8 +79,8 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const getParkingMap = () => apiRequest<BackendMap>("/map");
 
-export const sendSensorEvent = (payload: SensorEventRequest) =>
-  apiRequest<SensorEventResponse>("/telemetry/sensor-event", {
+export const sendSensorEvents = (payloads: SensorEventRequest[]) =>
+  apiRequest<SensorEventResponse[]>("/telemetry/sensor-events", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify(payloads),
   });

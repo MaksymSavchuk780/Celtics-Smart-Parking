@@ -106,7 +106,7 @@ def test_empty_garage(api):
 def test_openapi_exposes_availability_and_telemetry(api):
     client, _ = api
     paths = client.get("/openapi.json").json()["paths"]
-    assert set(paths) == {"/", "/api/v1/map", "/api/v1/telemetry/sensor-event"}
+    assert set(paths) == {"/", "/api/v1/map", "/api/v1/telemetry/sensor-event", "/api/v1/telemetry/sensor-events"}
     operation = paths["/api/v1/map"]["get"]
     assert "Map & LED Display" in operation["tags"]
     assert {param["name"] for param in operation["parameters"]} == {"floor", "sector"}
@@ -139,6 +139,29 @@ def test_telemetry_updates_the_correct_floor_and_led(api):
     assert departure.status_code == 200
     assert departure.json()["led_color"] == "green"
     assert client.get("/api/v1/map").json()["summary"]["free_spots"] == 2
+
+
+def test_bulk_telemetry_is_all_or_nothing(api):
+    client, session = api
+    add_spots(session, (1, "A-01", "free"), (2, "A-01", "free"))
+    endpoint = "/api/v1/telemetry/sensor-events"
+
+    def event(floor):
+        return {
+            "device_id": "TEST", "spot_code": "A-01", "floor": floor,
+            "distance_cm": 5.0, "raw_state": 1, "is_occupied": True, "timestamp": 1700000000,
+        }
+
+    def free_spots():
+        return client.get("/api/v1/map").json()["summary"]["free_spots"]
+
+    assert client.post(endpoint, json=[]).status_code == 422
+    assert client.post(endpoint, json=[event(1), event(99)]).status_code == 404
+    assert free_spots() == 2
+    response = client.post(endpoint, json=[event(1), event(2)])
+    assert response.status_code == 200
+    assert [item["led_color"] for item in response.json()] == ["red", "red"]
+    assert free_spots() == 0
 
 
 def test_unique_space_code_accepts_telemetry_without_floor(api):
