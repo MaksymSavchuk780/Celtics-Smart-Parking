@@ -223,6 +223,11 @@ export function LedBoard({ go }: { go: Go }) {
 /* =====================================================================
    B2B dashboard
    ===================================================================== */
+const ukPlural = new Intl.PluralRules("uk");
+/** Pick the Ukrainian word form for n: [one, few, many], e.g. 1 сесія, 2 сесії, 5 сесій. */
+const plural = (n: number, [one, few, many]: [string, string, string]) =>
+  ({ one, few } as Record<string, string>)[ukPlural.select(n)] ?? many;
+
 const EV_LABEL: Record<EventKind, string> = {
   in: "Заїзд",
   out: "Виїзд",
@@ -239,7 +244,8 @@ export function Dashboard({ go }: { go: Go }) {
   const rev = park.revenue.slice(0, nowH + 1);
   const maxRev = Math.max(...rev, 1);
   const pts = rev.map((x, i) => `${(i / Math.max(1, nowH)) * 300},${52 - (x / maxRev) * 46}`);
-  const line = pts.length > 1 ? `M${pts.join(" L")}` : "";
+  // Just after midnight there is one point: draw it as a flat line across the chart.
+  const line = `M${pts.length > 1 ? pts.join(" L") : `0,${pts[0].split(",")[1]} L300,${pts[0].split(",")[1]}`}`;
   const maxBucket = Math.max(...m.buckets, 1);
   const showOnMap = (floor: FloorId) => {
     setIntent({ floor });
@@ -267,7 +273,7 @@ export function Dashboard({ go }: { go: Go }) {
         <div className="md-actions">
           <LiveTrafficButton active={park.sim} />
           <button
-            className="report-button"
+            className="md-btn"
             onClick={() => downloadFile(`parkflow-report-${park.day}.csv`, reportCsv(park))}
           >
             <Ic d={D.download} />
@@ -294,6 +300,7 @@ export function Dashboard({ go }: { go: Go }) {
               className="md-btn"
               onClick={() => setConfirmReset(true)}
               title="Скинути демо-статистику"
+              aria-label="Скинути демо-статистику"
             >
               <Ic d={D.reset} />
             </button>
@@ -331,16 +338,19 @@ export function Dashboard({ go }: { go: Go }) {
               </div>
             ))}
           </div>
+          <p>
+            <em>{m.occupied}</em> авто зараз на паркінгу
+          </p>
         </div>
         <div className="kpi-card">
           <small title="Оцінка за тривалістю стоянки">ПРИБУТОК СЬОГОДНІ</small>
           <b className="md-kpi-sm">{money(m.revenueToday)}</b>
           <svg viewBox="0 0 300 56" className="md-rev" preserveAspectRatio="none">
-            {line && <path d={`${line} L300,56 L0,56Z`} className="area" />}
-            {line && <path d={line} className="ln" />}
+            <path d={`${line} L300,56 L0,56Z`} className="area" />
+            <path d={line} className="ln" />
           </svg>
           <p>
-            <em>{park.sessions}</em> сесій
+            <em>{park.sessions}</em> {plural(park.sessions, ["оплачена сесія", "оплачені сесії", "оплачених сесій"])}
           </p>
         </div>
       </section>
@@ -349,9 +359,9 @@ export function Dashboard({ go }: { go: Go }) {
         <div className="panel-head">
           <div>
             <h2>Заповненість за поверхами</h2>
-            <p>{m.total} місць · натисніть поверх, щоб відкрити його на карті</p>
+            <p>{m.total} {plural(m.total, ["місце", "місця", "місць"])} · натисніть поверх, щоб відкрити його на карті</p>
           </div>
-          <span className="live-pill">
+          <span className={`live-pill ${park.sim ? "" : "paused"}`}>
             <i /> {park.sim ? "LIVE" : "ПАУЗА"}
           </span>
         </div>

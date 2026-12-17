@@ -138,6 +138,13 @@ i.out {
   background: #22c55e !important;
 }
 /* ---------- Dashboard ---------- */
+.live-pill.paused {
+  background: #f1f4f7;
+  color: #6b7685;
+}
+.live-pill.paused i {
+  background: #94a3b8;
+}
 .md-kpi-sm {
   font-size: 28px !important;
 }
@@ -162,7 +169,7 @@ i.out {
   opacity: 0.8;
 }
 .md-buckets span {
-  font-size: 8px;
+  font-size: 10px;
   color: #8a95a3;
   text-align: center;
   white-space: nowrap;
@@ -205,17 +212,17 @@ i.out {
   gap: 8px;
   padding: 8px 0;
   border-top: 1px solid #f0f3f5;
-  font-size: 11px;
+  font-size: 12px;
 }
 .md-events li .t {
   font-family: "Space Mono", monospace;
   color: #8a95a3;
-  font-size: 10px;
+  font-size: 11px;
 }
 .md-events li .k {
   font-weight: 800;
   color: #45546a;
-  font-size: 10px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -235,7 +242,23 @@ i.out {
   .md-actions {
     margin-top: 14px;
   }
+  .dashboard-head .md-actions > :first-child {
+    flex-basis: 100%;
+  }
+  .dashboard-head .md-actions > .md-btn {
+    justify-content: center;
+  }
+  .dashboard-head .md-actions > .md-btn:nth-child(2) {
+    flex: 1;
+  }
   .led-clock {
     display: none;
+  }
+}
+@media (max-width: 900px) {
+  /* Stack the title above the buttons, so neither the date nor the buttons wrap mid-row. */
+  .dashboard-head {
+    flex-direction: column;
+    align-items: stretch;
   }
 }

@@ -213,9 +213,9 @@ function applyServerMap(map: BackendMap, simulatedChange?: SimulatedChange) {
       kind: arrival ? "in" : "out",
       text: `Місце ${SPOTS[index].id} · ${floor} · ${arrival ? "заїзд" : "виїзд"}${plate ? ` · ${plate}` : ""}`,
     });
-    if (arrival) {
+    // A session counts once it is paid, so the count matches today's revenue.
+    if (!arrival && state.occupiedSince[key] !== undefined) {
       sessions += 1;
-    } else if (state.occupiedSince[key] !== undefined) {
       const hours = Math.max(1, Math.ceil((+now - state.occupiedSince[key]) / 3_600_000));
       revenue[now.getHours()] += hours * PRICE_PER_HOUR;
     }
