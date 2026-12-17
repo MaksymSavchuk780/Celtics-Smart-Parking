@@ -71,23 +71,29 @@ def main():
     import serial  # pyserial
 
     spots = args.spots.split(",")
-    debouncers = [Debouncer(args.debounce) for _ in spots]
-    with serial.Serial(args.port, args.baud, timeout=2) as port:
-        print(f"Listening on {args.port}, sending to {args.api} (floor {args.floor}, {spots})")
-        while True:
-            reading = parse_line(port.readline().decode(errors="ignore"))
-            if not reading:
-                continue
-            for spot, debouncer, distance in zip(spots, debouncers, reading):
-                occupied = is_occupied(distance, args.threshold)
-                if not debouncer.update(occupied):
-                    continue
-                try:
-                    send(args.api, spot, args.floor, distance, occupied)
-                    print(f"{spot}: {'occupied' if occupied else 'free'} ({distance} cm)")
-                except OSError as error:
-                    debouncer.stable = None  # resend on the next reading
-                    print(f"{spot}: API error, will retry: {error}")
+    # Runs unattended at logon: keep waiting for the Arduino to be plugged in or replugged.
+    while True:
+        debouncers = [Debouncer(args.debounce) for _ in spots]
+        try:
+            with serial.Serial(args.port, args.baud, timeout=2) as port:
+                print(f"Listening on {args.port}, sending to {args.api} (floor {args.floor}, {spots})")
+                while True:
+                    reading = parse_line(port.readline().decode(errors="ignore"))
+                    if not reading:
+                        continue
+                    for spot, debouncer, distance in zip(spots, debouncers, reading):
+                        occupied = is_occupied(distance, args.threshold)
+                        if not debouncer.update(occupied):
+                            continue
+                        try:
+                            send(args.api, spot, args.floor, distance, occupied)
+                            print(f"{spot}: {'occupied' if occupied else 'free'} ({distance} cm)")
+                        except OSError as error:
+                            debouncer.stable = None  # resend on the next reading
+                            print(f"{spot}: API error, will retry: {error}")
+        except serial.SerialException as error:
+            print(f"{args.port} unavailable, retrying in 5 s: {error}")
+            time.sleep(5)
 
 
 if __name__ == "__main__":
