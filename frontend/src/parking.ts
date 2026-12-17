@@ -54,7 +54,7 @@ export type EventKind = "in" | "out" | "system";
 type EventItem = { id: number; at: number; kind: EventKind; text: string };
 type FloorState<T> = Record<FloorId, T>;
 type SpotSelection = { floor: FloorId; idx: number };
-type SimulatedChange = { key: string; occupied: boolean; plate: string };
+type SpotChange = SpotSelection & { occupied: boolean };
 type ParkState = {
   statuses: FloorState<Status[]>;
   occupiedSince: Record<string, number>;
@@ -89,8 +89,8 @@ const emptyRevenue = () => Array.from({ length: 24 }, () => 0);
 const floorNumber: FloorState<number> = { "P-1": -1, P1: 1, P2: 2 };
 const floorByNumber = new Map(FLOORS_ASC.map((floor) => [floorNumber[floor], floor]));
 const spotKey = (floor: FloorId, idx: number) => `${floor}:${idx}`;
-const MIN_DEMO_STAY_MS = 45_000;
-const MAX_DEMO_STAY_MS = 120_000;
+const MIN_DEMO_STAY_MS = 90_000;
+const MAX_DEMO_STAY_MS = 300_000;
 const randomInt = (exclusiveMax: number) => Math.floor(Math.random() * exclusiveMax);
 const storeKey = "parkflow-availability-state";
 const plateRegions = ["АА", "КА", "АІ", "КІ", "ВС", "ВН", "АХ", "АЕ", "СА"];
@@ -167,7 +167,7 @@ const subscribeServer = subscribe(serverListeners);
 export const usePark = () => useSyncExternalStore(subscribeParking, () => state);
 export const useServerStatus = () => useSyncExternalStore(subscribeServer, () => serverSnapshot);
 
-function applyServerMap(map: BackendMap, simulatedChange?: SimulatedChange) {
+function applyServerMap(map: BackendMap, arrivalPlates = new Map<string, string>()) {
   const now = new Date();
   const day = isoDate(now);
   const sameDay = day === state.day;
@@ -190,9 +190,7 @@ function applyServerMap(map: BackendMap, simulatedChange?: SimulatedChange) {
     const previous = state.statuses[floor][index];
     const arrival = spot.status === "occupied";
     const changed = previous !== spot.status && previous !== "unavailable";
-    const plate = changed && simulatedChange?.key === key && simulatedChange.occupied === arrival
-      ? simulatedChange.plate
-      : state.platesBySpot[key];
+    const plate = (changed && arrival && arrivalPlates.get(key)) || state.platesBySpot[key];
 
     if (arrival) {
       const timestamp = spot.last_telemetry_at ? Date.parse(spot.last_telemetry_at) : NaN;
@@ -243,7 +241,7 @@ function applyServerMap(map: BackendMap, simulatedChange?: SimulatedChange) {
 
 let mapRequest: Promise<void> | undefined;
 let changingSpots = false;
-let pendingSimulatedChange: SimulatedChange | undefined;
+let pendingArrivalPlates = new Map<string, string>();
 
 export async function syncServerParking() {
   if (!changingSpots) await refreshServerParking();
@@ -252,8 +250,8 @@ export async function syncServerParking() {
 function refreshServerParking(): Promise<void> {
   mapRequest ??= getParkingMap()
     .then((map) => {
-      applyServerMap(map, pendingSimulatedChange);
-      pendingSimulatedChange = undefined;
+      applyServerMap(map, pendingArrivalPlates);
+      pendingArrivalPlates = new Map();
       setServerStatus({ loading: false, error: null, serverBacked: true });
     })
     .catch((error: unknown) => {
@@ -291,7 +289,10 @@ function newPlate(): string {
   return plate;
 }
 
-async function updateSpots(spots: SpotSelection[], occupied: boolean, isSimulation = false) {
+const toChanges = (spots: SpotSelection[], occupied: boolean): SpotChange[] =>
+  spots.map((spot) => ({ ...spot, occupied }));
+
+async function updateSpots(spots: SpotChange[], isSimulation = false) {
   if (!serverSnapshot.serverBacked || changingSpots || !spots.length) return;
   changingSpots = true;
   try {
@@ -299,9 +300,9 @@ async function updateSpots(spots: SpotSelection[], occupied: boolean, isSimulati
     await mapRequest;
     if (!serverSnapshot.serverBacked || (isSimulation && !state.sim)) return;
 
-    const changes = spots.filter(({ floor, idx }) => state.statuses[floor][idx] === (occupied ? "free" : "occupied"));
+    const changes = spots.filter(({ floor, idx, occupied }) => state.statuses[floor][idx] === (occupied ? "free" : "occupied"));
     if (!changes.length) return;
-    await sendSensorEvents(changes.map(({ floor, idx }) => {
+    await sendSensorEvents(changes.map(({ floor, idx, occupied }) => {
       const id = SPOTS[idx].id;
       return {
         device_id: isSimulation ? "frontend-live-traffic" : "frontend-led-control",
@@ -314,9 +315,9 @@ async function updateSpots(spots: SpotSelection[], occupied: boolean, isSimulati
       };
     }));
     if (isSimulation) {
-      const key = spotKey(changes[0].floor, changes[0].idx);
-      const plate = (occupied ? undefined : state.platesBySpot[key]) ?? newPlate();
-      pendingSimulatedChange = { key, occupied, plate };
+      for (const { floor, idx, occupied } of changes) {
+        if (occupied) pendingArrivalPlates.set(spotKey(floor, idx), newPlate());
+      }
     }
     await refreshServerParking();
   } catch (error) {
@@ -348,12 +349,12 @@ function pickSpots(spots: SpotSelection[], count: number) {
   return selected;
 }
 
-export const arrive = (floor: FloorId) => updateSpots(pickSpots(selectDemoSpots([floor], "free"), 1), true);
-export const departRandom = (floor: FloorId, n = 1) => updateSpots(pickSpots(selectDemoSpots([floor], "occupied"), n), false);
+export const arrive = (floor: FloorId) => updateSpots(toChanges(pickSpots(selectDemoSpots([floor], "free"), 1), true));
+export const departRandom = (floor: FloorId, n = 1) => updateSpots(toChanges(pickSpots(selectDemoSpots([floor], "occupied"), n), false));
 
 export async function fillAll() {
   const spots = selectSpots(FLOORS_ASC, "free");
-  await updateSpots(spots, true);
+  await updateSpots(toChanges(spots, true));
   const filledSpots = spots
     .filter(({ floor, idx }) => state.statuses[floor][idx] === "occupied")
     .map(({ floor, idx }) => spotKey(floor, idx));
@@ -364,33 +365,44 @@ export async function fillAll() {
 export function restoreFloors() {
   const occupied = selectSpots(FLOORS_ASC, "occupied");
   const filled = occupied.filter(({ floor, idx }) => state.filledSpots.includes(spotKey(floor, idx)));
-  return updateSpots(filled.length ? filled : occupied, false);
+  return updateSpots(toChanges(filled.length ? filled : occupied, false));
 }
 
 let simTimer: ReturnType<typeof setInterval> | undefined;
-const visitedArrivalFloors = new Set<FloorId>();
+const SIM_TICK_MS = 1500;
+// Rush hour: demand swings between about 81% and 99% of the garage every 3 minutes, so floors go full.
+const RUSH_PERIOD_MS = 180_000;
+// Drivers prefer the entrance level, so P1 fills first and the others take the overflow.
+const FLOOR_DEMAND: FloorState<number> = { P1: 5, "P-1": 3, P2: 2 };
 
-function simulateTraffic(preferArrival = false) {
-  if (changingSpots) return;
+/** Arrivals for this tick: enough to close the gap to the rush-hour target, plus a steady trickle. */
+export function arrivalsFor(occupied: number, total: number, now: number) {
+  const target = 0.9 + 0.09 * Math.sin((2 * Math.PI * now) / RUSH_PERIOD_MS);
+  return Math.max(randomInt(3), Math.ceil((target * total - occupied) * 0.08));
+}
 
-  const floorsWithFreeSpots = FLOORS_ASC.filter((floor) => selectDemoSpots([floor], "free").length);
-  const now = Date.now();
-  const readyToLeave = selectDemoSpots(FLOORS_ASC, "occupied").filter(({ floor, idx }) =>
-    state.departureDueAt[spotKey(floor, idx)] <= now,
-  );
-
-  if (readyToLeave.length && (!floorsWithFreeSpots.length || (!preferArrival && Math.random() < 0.65))) {
-    void updateSpots([randomItem(readyToLeave)], false, true);
-    return;
+function pickArrivals(count: number) {
+  const freeByFloor = Object.fromEntries(FLOORS_ASC.map((floor) => [floor, selectDemoSpots([floor], "free")])) as FloorState<SpotSelection[]>;
+  const arrivals: SpotSelection[] = [];
+  while (arrivals.length < count) {
+    const floors = FLOORS_ASC.filter((floor) => freeByFloor[floor].length);
+    if (!floors.length) break;
+    let roll = Math.random() * floors.reduce((sum, floor) => sum + FLOOR_DEMAND[floor], 0);
+    const floor = floors.find((f) => (roll -= FLOOR_DEMAND[f]) < 0) ?? floors[0];
+    arrivals.push(...pickSpots(freeByFloor[floor], 1));
   }
-  if (!floorsWithFreeSpots.length) return;
+  return arrivals;
+}
 
-  // Give each available floor an arrival in random order before visiting it again.
-  const unvisitedFloors = floorsWithFreeSpots.filter((floor) => !visitedArrivalFloors.has(floor));
-  if (!unvisitedFloors.length) visitedArrivalFloors.clear();
-  const floor = randomItem(unvisitedFloors.length ? unvisitedFloors : floorsWithFreeSpots);
-  visitedArrivalFloors.add(floor);
-  void updateSpots([randomItem(selectDemoSpots([floor], "free"))], true, true);
+function simulateTraffic() {
+  if (changingSpots) return;
+  const now = Date.now();
+  const free = selectDemoSpots(FLOORS_ASC, "free");
+  const occupied = selectDemoSpots(FLOORS_ASC, "occupied");
+  const readyToLeave = occupied.filter(({ floor, idx }) => state.departureDueAt[spotKey(floor, idx)] <= now);
+  const departures = pickSpots(readyToLeave, 1 + randomInt(4));
+  const arrivals = pickArrivals(arrivalsFor(occupied.length, free.length + occupied.length, now));
+  void updateSpots([...toChanges(departures, false), ...toChanges(arrivals, true)], true);
 }
 
 export function setSim(on: boolean) {
@@ -401,8 +413,8 @@ export function setSim(on: boolean) {
   }
   set({ ...state, sim: on });
   if (on) {
-    simTimer = setInterval(() => simulateTraffic(), 6000);
-    simulateTraffic(true);
+    simTimer = setInterval(simulateTraffic, SIM_TICK_MS);
+    simulateTraffic();
   }
 }
 
