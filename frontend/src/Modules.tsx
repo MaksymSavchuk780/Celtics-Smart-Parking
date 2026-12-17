@@ -89,6 +89,8 @@ export function LedBoard({ go }: { go: Go }) {
     dir: f === "P-1" ? "down" : f === "P1" ? "right" : "up",
   }));
   const allFull = rows.every((r) => r.free === 0);
+  // Departures after a fill must not turn the button back into "fill".
+  const canRestore = allFull || park.filledSpots.length > 0;
   const sensorEvents = park.events.filter((e) => e.kind === "in" || e.kind === "out").slice(0, 5);
 
   return (
@@ -107,10 +109,10 @@ export function LedBoard({ go }: { go: Go }) {
         <div className="md-actions">
           <LiveTrafficButton active={park.sim} />
           <button
-            className={`mode-button ${allFull ? "danger" : ""}`}
-            onClick={() => (allFull ? restoreFloors() : fillAll())}
+            className={`mode-button ${canRestore ? "danger" : ""}`}
+            onClick={() => (canRestore ? restoreFloors() : fillAll())}
           >
-            {allFull ? "Відновити місця" : "Тест: заповнити все"}
+            {canRestore ? "Відновити місця" : "Тест: заповнити все"}
           </button>
         </div>
       </div>

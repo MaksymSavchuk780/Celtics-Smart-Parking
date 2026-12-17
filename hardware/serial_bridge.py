@@ -2,6 +2,8 @@
 
 The Arduino prints lines like ``D1: 75 cm | D2: 77 cm | Display: 0:2`` about 2-3 times a second.
 D1 drives spot A-01 and D2 drives A-02. A change is sent once it holds for DEBOUNCE readings.
+A parked car is re-sent every REASSERT_S, so the site's "restore" button cannot free its spot for long.
+An empty spot is not re-sent, so the "fill all" button can fill it.
 
     pip install pyserial
     python hardware/serial_bridge.py --port COM3
@@ -14,6 +16,8 @@ import time
 from urllib.request import Request, urlopen
 
 LINE = re.compile(r"D1:\s*(-?\d+)\s*cm\s*\|\s*D2:\s*(-?\d+)\s*cm")
+
+REASSERT_S = 3
 
 
 def parse_line(line):
@@ -32,6 +36,7 @@ class Debouncer:
 
     def __init__(self, count):
         self.count, self.candidate, self.seen, self.stable = count, None, 0, None
+        self.sent_at = 0
 
     def update(self, state):
         self.seen = self.seen + 1 if state == self.candidate else 1
@@ -40,6 +45,9 @@ class Debouncer:
             self.stable = state
             return True
         return False
+
+    def needs_reassert(self, now):
+        return self.stable is True and now - self.sent_at >= REASSERT_S
 
 
 def send(api, spot, floor, distance, occupied):
@@ -82,12 +90,16 @@ def main():
                     if not reading:
                         continue
                     for spot, debouncer, distance in zip(spots, debouncers, reading):
-                        occupied = is_occupied(distance, args.threshold)
-                        if not debouncer.update(occupied):
+                        changed = debouncer.update(is_occupied(distance, args.threshold))
+                        now = time.monotonic()
+                        if not changed and not debouncer.needs_reassert(now):
                             continue
+                        occupied = debouncer.stable
                         try:
                             send(args.api, spot, args.floor, distance, occupied)
-                            print(f"{spot}: {'occupied' if occupied else 'free'} ({distance} cm)")
+                            debouncer.sent_at = now
+                            if changed:
+                                print(f"{spot}: {'occupied' if occupied else 'free'} ({distance} cm)")
                         except OSError as error:
                             debouncer.stable = None  # resend on the next reading
                             print(f"{spot}: API error, will retry: {error}")

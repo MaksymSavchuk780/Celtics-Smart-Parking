@@ -24,3 +24,13 @@ def test_debouncer_ignores_a_single_spike():
     assert [debouncer.update(s) for s in (False, False, True, False, True, True, True)] == [
         False, True, False, False, False, True, False,
     ]
+
+
+def test_only_a_parked_car_is_reasserted():
+    debouncer = bridge.Debouncer(1)
+    debouncer.update(False)
+    assert not debouncer.needs_reassert(100)
+    debouncer.update(True)
+    debouncer.sent_at = 100
+    assert not debouncer.needs_reassert(101)
+    assert debouncer.needs_reassert(100 + bridge.REASSERT_S)
