@@ -323,9 +323,13 @@ async function updateSpots(spots: SpotSelection[], occupied: boolean, isSimulati
   }
 }
 
+// A-01 and A-02 on P1 follow the real Arduino sensors, so demo traffic leaves them alone.
+const SENSOR_SPOTS = new Set(["P1:A01", "P1:A02"]);
+
 function selectSpots(floors: FloorId[], status: Status) {
   return floors.flatMap((floor) =>
-    state.statuses[floor].flatMap((current, idx) => current === status ? [{ floor, idx }] : []),
+    state.statuses[floor].flatMap((current, idx) =>
+      current === status && !SENSOR_SPOTS.has(floor + ":" + SPOTS[idx].id) ? [{ floor, idx }] : []),
   );
 }
 
