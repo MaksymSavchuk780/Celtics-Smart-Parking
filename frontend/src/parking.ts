@@ -370,15 +370,15 @@ export function restoreFloors() {
 
 let simTimer: ReturnType<typeof setInterval> | undefined;
 const SIM_TICK_MS = 1500;
-// Rush hour: demand swings between about 81% and 99% of the garage every 3 minutes, so floors go full.
+// Rush hour: demand swings between about 58% and 86% of the garage every 3 minutes. P1 still fills up at the peak.
 const RUSH_PERIOD_MS = 180_000;
 // Drivers prefer the entrance level, so P1 fills first and the others take the overflow.
 const FLOOR_DEMAND: FloorState<number> = { P1: 5, "P-1": 3, P2: 2 };
 
 /** Arrivals for this tick: enough to close the gap to the rush-hour target, plus a steady trickle. */
 export function arrivalsFor(occupied: number, total: number, now: number) {
-  const target = 0.9 + 0.09 * Math.sin((2 * Math.PI * now) / RUSH_PERIOD_MS);
-  return Math.max(randomInt(3), Math.ceil((target * total - occupied) * 0.08));
+  const target = 0.72 + 0.14 * Math.sin((2 * Math.PI * now) / RUSH_PERIOD_MS);
+  return Math.max(randomInt(3), Math.ceil((target * total - occupied) * 0.04));
 }
 
 function pickArrivals(count: number) {
