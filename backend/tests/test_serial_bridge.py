@@ -34,3 +34,10 @@ def test_only_a_parked_car_is_reasserted():
     debouncer.sent_at = 100
     assert not debouncer.needs_reassert(101)
     assert debouncer.needs_reassert(100 + bridge.REASSERT_S)
+
+
+def test_find_port_prefers_an_arduino():
+    assert bridge.find_port([("COM1", None), ("COM4", 0x1A86)]) == "COM4"
+    assert bridge.find_port([("COM7", None)]) == "COM7"
+    assert bridge.find_port([("COM1", None), ("COM2", 0x0403)]) is None
+    assert bridge.find_port([]) is None

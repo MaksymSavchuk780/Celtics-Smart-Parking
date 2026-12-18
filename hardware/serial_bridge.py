@@ -6,6 +6,7 @@ A parked car is re-sent every REASSERT_S, so the site's "restore" button cannot 
 An empty spot is not re-sent, so the "fill all" button can fill it.
 
     pip install pyserial
+    python hardware/serial_bridge.py            # finds the Arduino on any USB port
     python hardware/serial_bridge.py --port COM3
 """
 
@@ -18,12 +19,22 @@ from urllib.request import Request, urlopen
 LINE = re.compile(r"D1:\s*(-?\d+)\s*cm\s*\|\s*D2:\s*(-?\d+)\s*cm")
 
 REASSERT_S = 3
+# USB vendor IDs of Arduino boards and their clones: WCH CH340, Arduino, Arduino.org.
+ARDUINO_VIDS = {0x1A86, 0x2341, 0x2A03}
 
 
 def parse_line(line):
     """Return (d1_cm, d2_cm) or None for lines that are not a reading."""
     match = LINE.search(line)
     return (int(match[1]), int(match[2])) if match else None
+
+
+def find_port(ports):
+    """Pick the Arduino from (device, vid) pairs: a known board first, else the only port there is."""
+    boards = [device for device, vid in ports if vid in ARDUINO_VIDS]
+    if boards:
+        return boards[0]
+    return ports[0][0] if len(ports) == 1 else None
 
 
 def is_occupied(distance_cm, threshold_cm):
@@ -67,7 +78,7 @@ def send(api, spot, floor, distance, occupied):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--port", default="COM3")
+    parser.add_argument("--port", help="serial port, such as COM3; found automatically when left out")
     parser.add_argument("--baud", type=int, default=9600)
     parser.add_argument("--api", default="http://127.0.0.1:8000/api/v1")
     parser.add_argument("--floor", type=int, default=1)
@@ -77,14 +88,19 @@ def main():
     args = parser.parse_args()
 
     import serial  # pyserial
+    from serial.tools import list_ports
 
     spots = args.spots.split(",")
     # Runs unattended at logon: keep waiting for the Arduino to be plugged in or replugged.
     while True:
         debouncers = [Debouncer(args.debounce) for _ in spots]
+        # Look again on every attempt: Windows gives the board a new COM number on another USB socket.
+        device = args.port or find_port([(p.device, p.vid) for p in list_ports.comports()])
         try:
-            with serial.Serial(args.port, args.baud, timeout=2) as port:
-                print(f"Listening on {args.port}, sending to {args.api} (floor {args.floor}, {spots})")
+            if device is None:
+                raise serial.SerialException("no Arduino found")
+            with serial.Serial(device, args.baud, timeout=2) as port:
+                print(f"Listening on {device}, sending to {args.api} (floor {args.floor}, {spots})")
                 while True:
                     reading = parse_line(port.readline().decode(errors="ignore"))
                     if not reading:
@@ -104,7 +120,7 @@ def main():
                             debouncer.stable = None  # resend on the next reading
                             print(f"{spot}: API error, will retry: {error}")
         except serial.SerialException as error:
-            print(f"{args.port} unavailable, retrying in 5 s: {error}")
+            print(f"{device or 'Arduino'} unavailable, retrying in 5 s: {error}")
             time.sleep(5)
 
 

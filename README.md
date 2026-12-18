@@ -34,7 +34,7 @@ docker compose up --build -d --wait
 
 On first startup, SQLite is seeded with 294 demo spaces across three levels. The map shows the entire selected level. Select a space to see its current status. To simulate an arrival or departure without hardware, use the **−** and **+** buttons on the entrance display.
 
-To drive spaces A-01 and A-02 on level 1 with the Arduino's two HC-SR04 sensors, plug it in by USB and run `pip install pyserial`, then `python hardware/serial_bridge.py --port COM3`. A space counts as occupied when its sensor reads under 15 cm (`--threshold`). The map refreshes every second. To start the bridge and Docker Desktop automatically at every Windows sign-in, run `powershell -ExecutionPolicy Bypass -File hardware\install_autostart.ps1` once.
+To drive spaces A-01 and A-02 on level 1 with the Arduino's two HC-SR04 sensors, plug it into any USB port and run `pip install pyserial`, then `python hardware/serial_bridge.py`. A space counts as occupied when its sensor reads under 15 cm (`--threshold`). The map refreshes every second. To start the bridge and Docker Desktop automatically at every Windows sign-in, run `powershell -ExecutionPolicy Bypass -File hardware\install_autostart.ps1` once.
 
 Run `docker compose down` to stop the services. SQLite data stays in the `parking-mvp-data` volume, which is separate from the original prototype volume.
 
